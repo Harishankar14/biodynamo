@@ -216,29 +216,16 @@ if(NOPYENV)
    # On macOS
    # need to give hint which binary to find, however ideally it should be taken from the range spec 
    set(Python3_EXECUTABLE "${BREW_PREFIX}/bin/python3.9")
-   find_package(Python3 3.9.1...<3.10 COMPONENTS Interpreter Development)
+   find_package(Python3 3.9 COMPONENTS Interpreter Development)
    set(pythonvers ${Python_VERSION})
    if (NOT Python3_FOUND)
-      message(FATAL_ERROR "We did not find the Python 3.9 interpreter. "
-         "Please run ./prerequisites.sh (or \"brew install python@3.9\") "
-         "again before calling cmake. The Python 3.9 interpreter "
-         "is required in order to successfully use BioDynaMo.")      
+      message(FATAL_ERROR "We did not find the Python interpreter 3.9 or later.")
    endif()
 else()
-   # Check if Python 3.9.1 from PyEnv is installed
-   set(pythonvers "3.9.1")
-   find_package(Python ${pythonvers} EXACT COMPONENTS Interpreter Development)
+   set(pythonvers "3.9")
+   find_package(Python ${pythonvers} COMPONENTS Interpreter Development)
    if (NOT Python_FOUND)
-      message(FATAL_ERROR "We did not find the Python ${pythonvers} interpreter from PyEnv. "
-         "Make sure you executed \"pyenv shell ${pythonvers}\" before running cmake. "
-         "If that doesn't work, run ./prerequisites.sh again. The Python ${pythonvers} "
-         "interpreter is required in order to successfully use BioDynaMo."
-         "You may also try the following sequence of commands that has often resolved"
-         "the problem: \n"
-         "export PATH=\"$HOME/.pyenv/bin:$PATH\" \n"
-         "eval \"$(pyenv init --path)\" \n"
-         "eval \"$(pyenv init -)\" \n"
-         "pyenv shell ${pythonvers}")
+      message(FATAL_ERROR "We did not find the Python ${pythonvers} interpreter")
    endif()
 endif()
 
