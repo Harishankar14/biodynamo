@@ -41,9 +41,14 @@ install(DIRECTORY ${CMAKE_BIODYNAMO_BUILD_ROOT}/demo
         USE_SOURCE_PERMISSIONS
         FILES_MATCHING PATTERN "*"
         PATTERN "*.tar.gz" EXCLUDE)
+# OPTIONAL: doc/ is created by cmake/Documentation.cmake only when Doxygen is
+# found, so without it the directory never exists and a required install turns
+# a missing developer tool into a hard `cmake --install` failure -- after a
+# fully successful build.
 install(DIRECTORY ${CMAKE_BIODYNAMO_BUILD_ROOT}/doc
         DESTINATION ${DIRNAME}
         USE_SOURCE_PERMISSIONS
+        OPTIONAL
         FILES_MATCHING PATTERN "*"
         PATTERN "*.tar.gz" EXCLUDE)
 install(DIRECTORY ${CMAKE_BIODYNAMO_BUILD_ROOT}/include
