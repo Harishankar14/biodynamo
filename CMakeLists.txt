@@ -554,11 +554,16 @@ if(APPLE)
     INSTALL_COMMAND cp ${CMAKE_CURRENT_BINARY_DIR}/optim-prefix/src/optim/${OPTIM_LIBNAME} ${CMAKE_INSTALL_LIBDIR}
   )
 else()
+  # No -march=native: this library ships in binaries built on one machine and
+  # run on another, where native codegen is at best wasted and at worst an
+  # illegal instruction. It also costs reproducibility -- with
+  # -ffp-contract=fast the compiler contracts to FMA wherever the build host
+  # supports it, so the same sources give different results per build machine.
   ExternalProject_Add(
     optim
     URL "${CMAKE_SOURCE_DIR}/third_party/optim-18ae71.zip"
     BINARY_DIR "optim-prefix/src/optim"
-    CONFIGURE_COMMAND ./configure -p -o "-O3 -march=native -ffp-contract=fast -flto -DARMA_NO_DEBUG -DOPTIM_USE_OMP"
+    CONFIGURE_COMMAND ./configure -p -o "-O3 -ffp-contract=fast -flto -DARMA_NO_DEBUG -DOPTIM_USE_OMP"
     INSTALL_COMMAND cp ${CMAKE_CURRENT_BINARY_DIR}/optim-prefix/src/optim/${OPTIM_LIBNAME} ${CMAKE_INSTALL_LIBDIR}
   )
 endif()
