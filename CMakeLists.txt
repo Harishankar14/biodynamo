@@ -212,22 +212,9 @@ if (APPLE)
 endif()
 
 
-if(NOPYENV)
-   # On macOS
-   # need to give hint which binary to find, however ideally it should be taken from the range spec 
-   set(Python3_EXECUTABLE "${BREW_PREFIX}/bin/python3.9")
-   find_package(Python3 3.9 COMPONENTS Interpreter Development)
-   set(pythonvers ${Python_VERSION})
-   if (NOT Python3_FOUND)
-      message(FATAL_ERROR "We did not find the Python interpreter 3.9 or later.")
-   endif()
-else()
-   set(pythonvers "3.9")
-   find_package(Python ${pythonvers} COMPONENTS Interpreter Development)
-   if (NOT Python_FOUND)
-      message(FATAL_ERROR "We did not find the Python ${pythonvers} interpreter")
-   endif()
-endif()
+# Python discovery moved below, after ROOT is resolved: the interpreter we
+# require is a property of the ROOT build we end up with, not a constant.
+# See "Python must match the ROOT we resolved" further down.
 
 # Check if OpenMPI is present
 find_package(MPI COMPONENTS C CXX)
@@ -308,6 +295,90 @@ find_package(Git)
 # Find ROOT and check its installation
 find_package(ROOT COMPONENTS Geom Gui GenVector)
 verify_ROOT()
+
+# PyROOT/cppyy are built against exactly one CPython minor version, so the
+# interpreter we build against -- and the one thisbdm.sh exports via
+# @pythonvers@ -- must be the one this ROOT was built for. Ask ROOT rather than
+# hardcoding it: external/ROOT.cmake already picks different ROOT builds per OS
+# and Xcode version, and BDM_CUSTOM_ROOT lets the user supply their own.
+execute_process(COMMAND ${ROOT_CONFIG_EXECUTABLE} --python-version
+                OUTPUT_VARIABLE ROOT_PYTHON_VERSION
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET
+                RESULT_VARIABLE BDM_ROOTPY_RESULT)
+
+if(NOT BDM_ROOTPY_RESULT EQUAL 0 OR ROOT_PYTHON_VERSION STREQUAL "")
+   # root-config predating --python-version. Keep the historical pin rather
+   # than guessing; warn, because this is the case where the two can drift.
+   set(pythonvers "3.9")
+   message(WARNING
+      "root-config does not report --python-version; assuming Python "
+      "${pythonvers}. If this ROOT was built against a different Python, "
+      "'import cppyy' will fail at runtime.")
+else()
+   string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" pythonvers "${ROOT_PYTHON_VERSION}")
+   message(STATUS "ROOT reports Python bindings for ${ROOT_PYTHON_VERSION}; "
+                  "requiring Python ${pythonvers}")
+endif()
+
+# CPython's ABI is stable within a minor, so a half-open range is the accurate
+# constraint: an exact-patch pin rejects usable interpreters and a bare minimum
+# accepts unusable ones.
+string(REGEX REPLACE "^([0-9]+)\\..*$" "\\1" BDM_PY_MAJOR "${pythonvers}")
+string(REGEX REPLACE "^[0-9]+\\.([0-9]+)$" "\\1" BDM_PY_MINOR "${pythonvers}")
+math(EXPR BDM_PY_NEXT_MINOR "${BDM_PY_MINOR} + 1")
+set(BDM_PY_RANGE "${pythonvers}...<${BDM_PY_MAJOR}.${BDM_PY_NEXT_MINOR}")
+
+if(NOPYENV)
+   if(APPLE)
+      # Homebrew's python is not on CMake's default search path; hint the
+      # binary matching the version ROOT asked for.
+      set(Python3_EXECUTABLE "${BREW_PREFIX}/bin/python${pythonvers}")
+   endif()
+   find_package(Python3 ${BDM_PY_RANGE} COMPONENTS Interpreter Development)
+   if (NOT Python3_FOUND)
+      message(FATAL_ERROR
+         "ROOT at ${ROOT_LIBRARY_DIR} provides Python bindings for "
+         "${pythonvers}, but no such interpreter was found. Install Python "
+         "${pythonvers} (development headers included) and re-run cmake.")
+   endif()
+   # The rest of the build (bdm-dictionary, Testing.cmake, Versioning.cmake)
+   # reads Python_EXECUTABLE; the Python3 module only sets Python3_*.
+   set(Python_EXECUTABLE "${Python3_EXECUTABLE}")
+else()
+   find_package(Python ${BDM_PY_RANGE} COMPONENTS Interpreter Development)
+   if (NOT Python_FOUND)
+      message(FATAL_ERROR
+         "ROOT at ${ROOT_LIBRARY_DIR} provides Python bindings for "
+         "${pythonvers}, but no such interpreter was found. Install it with "
+         "\"pyenv install ${pythonvers}\" and \"pyenv shell ${pythonvers}\", "
+         "then re-run cmake.")
+   endif()
+endif()
+
+# Matching versions do not prove the pairing works: cling shells out to the
+# compiler ROOT was built with to locate the standard library headers, and when
+# that compiler is missing the import dies in libCling with a segmentation
+# violation instead of a diagnostic. Cached because it starts cling, and skipped
+# when cross-compiling, where the target interpreter cannot run on the host.
+if(NOT DEFINED BDM_CPPYY_USABLE AND NOT CMAKE_CROSSCOMPILING)
+   execute_process(
+      COMMAND ${CMAKE_COMMAND} -E env "PYTHONPATH=${ROOT_LIBRARY_DIR}"
+              ${Python_EXECUTABLE} -c "import cppyy"
+      RESULT_VARIABLE BDM_CPPYY_RESULT
+      OUTPUT_QUIET ERROR_VARIABLE BDM_CPPYY_ERROR)
+   if(BDM_CPPYY_RESULT EQUAL 0)
+      set(BDM_CPPYY_USABLE ON CACHE INTERNAL "ROOT's cppyy imports under Python_EXECUTABLE")
+   else()
+      set(BDM_CPPYY_USABLE OFF CACHE INTERNAL "ROOT's cppyy imports under Python_EXECUTABLE")
+      message(WARNING
+         "'import cppyy' failed against the resolved ROOT, so PyROOT and the "
+         "notebooks will not work. Two usual causes: the interpreter does not "
+         "match ROOT's bindings (${pythonvers} expected), or the C++ compiler "
+         "ROOT was built with is not installed -- cling shells out to it to "
+         "locate the standard library headers. Details:\n${BDM_CPPYY_ERROR}")
+   endif()
+endif()
 
 if (dict)
   add_definitions("-DUSE_DICT")
