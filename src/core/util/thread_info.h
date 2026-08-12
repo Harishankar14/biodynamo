@@ -17,6 +17,7 @@
 
 #include <omp.h>
 #include <sched.h>
+#include <algorithm>
 #include <atomic>
 #include <vector>
 
@@ -77,7 +78,14 @@ class ThreadInfo {
   /// metadata.
   void Renew() {
     max_threads_ = omp_get_max_threads();
-    numa_nodes_ = static_cast<uint16_t>(numa_num_configured_nodes());
+    // Clamp to one node. A container with no NUMA topology -- Docker on macOS
+    // or Windows, WSL, some CI runners -- reports NUMA as available while
+    // numa_num_configured_nodes() returns 0. Every per-node container below
+    // would then be sized 0, and the first access to node 0 reads out of
+    // bounds. Agent uid generation and Scheduler::Initialize both do that
+    // during startup, so the simulation dies before it runs a single step.
+    numa_nodes_ =
+        static_cast<uint16_t>(std::max(1, numa_num_configured_nodes()));
 
     thread_numa_mapping_.clear();
     numa_thread_id_.clear();
